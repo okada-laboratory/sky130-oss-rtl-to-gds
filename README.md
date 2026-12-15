@@ -15,39 +15,26 @@ Invoke `$sky130-oss-rtl-to-gds` in a project and provide the RTL top module, tim
 
 Use an open_pdks SKY130A installation with `libs.ref` and `libs.tech`. Install Icarus Verilog, Yosys, OpenROAD, KLayout with embedded Python and Ruby, Magic, Netgen, and Python 3. The KLayout helpers target the 0.30 API, with the LEF/DEF reader enabled.
 
-## Physical verification
+## Example prompts
 
-Run from a working directory containing `routed.def` and `routed.v` from the same OpenROAD run. Set the absolute path to the installed skill, the PDK parent directory, and the design's actual top module name.
+### Example 1
 
-```sh
-skill="$HOME/.agents/skills/sky130-oss-rtl-to-gds"
-export PDK_ROOT=/path/to/pdk  # contains sky130A/
-top=design_top
+```text
+Use $sky130-oss-rtl-to-gds to design and implement a counter multiplier
+in Verilog. Create two unsigned 16-bit up-counters with a shared clock
+and synchronous reset, and give each counter its own enable input.
+Expose the full 32-bit unsigned product of the two counter values.
 
-klayout -b -r "$skill/assets/streamout.py" \
-  -rd input=routed.def -rd output=raw.gds -rd "top=$top"
-"$skill/assets/run_drc.sh" raw.gds "$PWD/raw.drc"
+Create a self-checking testbench that covers reset, independent enables,
+wraparound, and multiplication. Simulate the RTL, create timing constraints,
+synthesize with Yosys, and place and route with OpenROAD. Generate the GDS
+layout and run DRC and LVS. Reuse the testbench to run post-layout gate-level
+simulation on the routed netlist. Report the output files, setup and hold
+slack, and verification results.
 ```
 
-Check the streamout pin labels and inspect the KLayout report. The bundled deck invocation enables BEOL and off-grid checks. If the report identifies short met3 via2–via3 hops under m3.6, the optional repair is:
+### Example 2
 
-```sh
-klayout -zz -rd input=raw.gds -rd output=repaired.gds -rd "top=$top" \
-  -rm "$skill/assets/repair_gds.rb"
-"$skill/assets/run_drc.sh" repaired.gds "$PWD/repaired.drc"
+```text
+Write Verilog for two 16-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
 ```
-
-After reviewing the deck results, set `gds` to the GDS selected for Magic DRC and LVS. Run each command from the working directory.
-
-```sh
-gds=raw.gds  # use repaired.gds if repair was applied and verified
-MGDS="$PWD/$gds" MTOP="$top" DISPLAY= magic -dnull -nowindow -noconsole \
-  -rcfile "$PDK_ROOT/sky130A/libs.tech/magic/sky130A.magicrc" \
-  "$skill/assets/magic_extract.tcl"
-python3 "$skill/assets/lvs_schematic.py" routed.v schematic.sp "$top"
-python3 "$skill/assets/lvs_layout.py" "$top.spice" layout.sp "$top"
-DISPLAY= netgen -batch lvs "layout.sp $top" "schematic.sp $top" \
-  "$PDK_ROOT/sky130A/libs.tech/netgen/sky130A_setup.tcl" lvs.rpt -pinnumbers
-```
-
-Check the Magic DRC count, the top-level LVS result, and the named top-level pins. Apply the full set of rule decks and checks required by your project before sign-off.
