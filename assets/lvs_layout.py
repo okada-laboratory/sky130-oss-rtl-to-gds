@@ -16,13 +16,14 @@ Transformations:
      drive isolated nets (the net appears on exactly one instance pin and
      is not a top-level port). The schematic deck excludes the same
      instances (unconnected OUTPUT pins, per LEF direction)
-  4. W/L normalization: magic emits w/l in 5nm internal units with
+   4. W/L normalization: Magic can emit w/l in 5nm internal units with
      '.option scale=5m' (w=84 = 420nm); the PDK spice masters use the 'u'
      suffix (w=420000u = 0.42um). Both decks are converted to plain um
      values and the .option line is dropped, so the numbers agree
      regardless of how netgen interprets scale/suffix. The parasitic
      geometry parameters ad/pd/as/ps are dropped (LVS compares topology;
-     the schematic deck has none).
+      the schematic deck has none). Antenna-diode perim and area are
+      converted to the native numeric units of the SKY130 HD SPICE master.
 
 Note: magic's GDS import treats pure-metal fillers (fill_*) and tap cells
 (tapvpwrvgnd_1) as non-electrical - their instances are absent from the
@@ -54,8 +55,6 @@ def map_name(name):
     return pw if pw else name  # keep original spelling otherwise
 
 
-# magic's .option scale (w/l values are in 5nm internal units)
-SCALE = 5e-3  # um per internal unit
 SUFFIX = {"f": 1e-15, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3}
 
 
@@ -64,14 +63,23 @@ def fmt_um(v):
     return s or "0"
 
 
-def norm_magic_x(line):
-    """w/l -> plain um (via 5m scale); drop ad/pd/as/ps params."""
+def norm_magic_x(line, scale):
+    """Normalize Magic geometry using the extraction deck's declared scale."""
+    tokens = line.split()
+    model = tokens[1 + len(instance_nets(line))]
+    diode = model.startswith("sky130_fd_pr__diode_")
     out = []
-    for t in line.split():
-        m = re.match(r"^(w|l)=([0-9.eE+-]+)([a-zA-Z]?)$", t)
-        if m:
-            v = float(m.group(2)) * SUFFIX.get(m.group(3), 1.0) * SCALE
-            out.append(f"{m.group(1)}={fmt_um(v)}")
+    for t in tokens:
+        m = re.fullmatch(r"(w|l|area|perim)=([0-9.eE+-]+)([fpnumk]?)", t)
+        if m and m[1] in {"w", "l"}:
+            v = float(m[2]) * SUFFIX.get(m[3], 1.0) * scale
+            out.append(f"{m[1]}={fmt_um(v)}")
+        elif m and diode:
+            # The HD diode masters use bare picometres / square picometres.
+            base = scale * 1e6
+            factor = base ** 2 if m[1] == "area" else base
+            v = float(m[2]) * SUFFIX.get(m[3], 1.0) * factor
+            out.append(f"{m[1]}={v:.12g}")
         elif t.startswith(("ad=", "pd=", "as=", "ps=")):
             continue
         else:
@@ -110,6 +118,16 @@ def main():
         else:
             lines.append(ln)
 
+    # In Magic's HSPICE output this scale is micrometres per database unit.
+    scale_re = re.compile(r"^\s*\.option\s+scale\s*=\s*([0-9.eE+-]+)([fpnumk]?)\s*$",
+                          re.IGNORECASE | re.MULTILINE)
+    scale_match = scale_re.search("\n".join(lines))
+    if scale_match is None:
+        sys.exit(f"No supported Magic .option scale found in {src}")
+    scale = float(scale_match[1]) * SUFFIX.get(scale_match[2].lower(), 1.0)
+    if not scale > 0:
+        sys.exit(f"Invalid Magic .option scale in {src}")
+
     # ---- locate the top subcircuit section ----
     start = None
     for k, ln in enumerate(lines):
@@ -130,6 +148,17 @@ def main():
 
     inst_lines = [ln for ln in lines[start + 1:end]
                   if ln.split() and ln.split()[0].startswith("X")]
+
+    # Renaming must never short distinct physical nets together. An open
+    # supply rail can be exported under a cell-local VPWR/VGND name.
+    supply_names = {"VDD": set(), "VSS": set()}
+    for net in ports + [net for ln in inst_lines for net in instance_nets(ln)]:
+        supply = power_key(net)
+        if supply:
+            supply_names[supply].add(net)
+    for supply, names in supply_names.items():
+        if len(names) > 1:
+            sys.exit(f"Distinct extracted nets would map to {supply}: {sorted(names)}")
 
     # ---- CTS dummy detection: isolated non-power output nets ----
     cnt = Counter()
@@ -160,6 +189,8 @@ def main():
             in_top = (len(tok) > 1 and tok[1] == top)
             if in_top:
                 newports = [map_name(p) for p in tok[2:]]
+                if len(set(newports)) != len(newports):
+                    sys.exit(f"Ambiguous supply ports after normalization: {tok[2:]}")
                 out.append(f".subckt {tok[1]} " + " ".join(newports))
                 if len(out[-1]) > 96:
                     parts = out.pop().split()
@@ -176,7 +207,7 @@ def main():
         if tok and tok[0].startswith("X"):
             if in_top and tok[0] in removed_set:
                 continue
-            ntok = norm_magic_x(ln).split()
+            ntok = norm_magic_x(ln, scale).split()
             nnets = len(instance_nets(ln))
             if in_top:
                 ntok[1:1 + nnets] = [map_name(n) for n in ntok[1:1 + nnets]]
@@ -190,8 +221,6 @@ def main():
           f"instances={len(inst_lines) - len(removed)}")
     if removed:
         print(f"excluded CTS dummy instances (isolated output nets): {removed}")
-    else:
-        print("WARNING: no CTS dummy instances detected - check!")
 
 
 if __name__ == "__main__":

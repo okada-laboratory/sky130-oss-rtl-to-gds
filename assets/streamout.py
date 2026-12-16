@@ -26,7 +26,11 @@ KLayout 0.30 API (verified empirically on this build):
 - SaveLayoutOptions.select_cell(top); layout.write(gds, sopt)
 - layout.write is the write method (Layout.save does not exist);
   select_cell takes a cell-index int; layout.cells() returns a count int.
+
+To write the bounds of the final GDS top for headless Magic:
+  klayout -b -r streamout.py -rd input=final.gds -rd top=TOP -rd bounds_file=magic.bounds
 """
+from math import ceil, floor
 import os
 import re
 import sys
@@ -44,15 +48,29 @@ def getarg(name, env, default=None):
 DEF = getarg("input", "DEF")
 GDS = getarg("output", "GDS")
 TOP = getarg("top", "TOP")
+BOUNDS_FILE = getarg("bounds_file", "BOUNDS_FILE")
 PDK = getarg("pdk", "SKY130A_PDK")
 if PDK is None:
     PDK = os.path.join(os.environ.get("PDK_ROOT", "/usr/local/share/pdk"),
                        "sky130A")
-if not DEF or not GDS or not TOP:
+if not DEF or not TOP or bool(GDS) == bool(BOUNDS_FILE):
     sys.exit(__doc__)
 STD = PDK + "/libs.ref/sky130_fd_sc_hd"
 
 layout = pya.Layout()
+
+if BOUNDS_FILE:
+    layout.read(DEF)
+    cell = next((cell for cell in layout.top_cells() if cell.name == TOP), None)
+    if cell is None or cell.bbox().empty():
+        sys.exit(f"No nonempty GDS top cell named {TOP}")
+    bounds = cell.dbbox()
+    # Round outward to cover Magic's import/grid rounding.
+    coords = (floor(bounds.left), floor(bounds.bottom),
+              ceil(bounds.right), ceil(bounds.top))
+    with open(BOUNDS_FILE, "w") as outfile:
+        outfile.write(" ".join(f"{value}um" for value in coords) + "\n")
+    sys.exit(0)
 
 opts = pya.LoadLayoutOptions()
 cfg = opts.lefdef_config
@@ -70,10 +88,9 @@ cfg.produce_labels = True
 cfg.produce_fills = False
 layout.read(DEF, opts)
 
-sopt = pya.SaveLayoutOptions()
-sopt.select_cell(layout.cell_by_name(TOP))
-layout.write(GDS, sopt)
-print("wrote", GDS)
+top = next((cell for cell in layout.top_cells() if cell.name == TOP), None)
+if top is None:
+    sys.exit(f"DEF top cell not found: {TOP}")
 
 # ---- verification: DEF pins retained as top-cell GDS labels? ----
 text = open(DEF).read()
@@ -85,7 +102,6 @@ if m:
         if pm:
             expected.add(pm.group(1))
 
-top = layout.cell(layout.cell_by_name(TOP))
 labels = set()
 label_layers = set()
 for idx in layout.layer_indexes():
@@ -101,11 +117,16 @@ print(f"top labels found: {len(labels)}, expected pins: {len(expected)}, "
 if not expected:
     print("WARNING: no PINS found in DEF")
 elif missing:
-    print("WARNING: missing pin labels:", sorted(missing))
+    sys.exit(f"Missing DEF pin labels: {sorted(missing)}")
 else:
     print("all top pin labels present")
-power_labels = {"VPWR", "VGND"}
+power_labels = {"VDD", "VSS", "VPWR", "VGND", "VPB", "VNB"}
 if labels & power_labels:
     print("power labels present:", sorted(labels & power_labels))
 else:
-    print("NOTE: no VPWR/VGND top labels (GDS omits power-pin labels)")
+    print("NOTE: no top labels with the standard SKY130 supply names")
+
+sopt = pya.SaveLayoutOptions()
+sopt.select_cell(top.cell_index())
+layout.write(GDS, sopt)
+print("wrote", GDS)

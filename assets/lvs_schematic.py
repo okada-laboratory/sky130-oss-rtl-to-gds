@@ -13,7 +13,9 @@ sky130_fd_sc_hd.spice) instead of the Magic-extracted masters.
   - w/l parameters are converted from PDK SI suffixes to plain um
   - filler/tap cells (empty PDK master body) and inert instances with an
     unconnected LEF OUTPUT pin are excluded (mirrors magic extraction /
-    the layout deck exclusions)
+    the layout deck exclusions); filler/tap exclusions are summarized by
+    cell type and the full excluded-instance list is written to
+    <deckA>.excluded.txt
 
 PDK is taken from $SKY130A_PDK, or $PDK_ROOT/sky130A (PDK_ROOT defaults to
 /usr/local/share/pdk).
@@ -48,16 +50,15 @@ def norm_power(name):
 
 
 def run_yosys_json(vlog, top):
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
-        jpath = f.name
-    cmd = ["yosys", "-p",
-           f"read_verilog {vlog}; hierarchy -top {top}; write_json {jpath}"]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"yosys failed:\n{r.stdout}\n{r.stderr}")
-    with open(jpath) as f:
-        data = json.load(f)
-    os.unlink(jpath)
+    with tempfile.TemporaryDirectory() as work:
+        jpath = os.path.join(work, "netlist.json")
+        cmd = ["yosys", "-p", f'read_verilog "{os.path.abspath(vlog)}"; '
+               f'hierarchy -top {top}; write_json "{jpath}"']
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"yosys failed:\n{r.stdout}\n{r.stderr}")
+        with open(jpath) as f:
+            data = json.load(f)
     if top not in data["modules"]:
         sys.exit(f"top module {top} not in JSON; have {list(data['modules'])[:5]}")
     return data["modules"][top]
@@ -131,11 +132,16 @@ def parse_lef_pin_dir(path):
     return dirs
 
 
-def port_labels(port, bits):
-    """GDS label names for the bits of a top port (LSB first)."""
-    if len(bits) <= 1:
-        return [port]
-    return [f"{port}[{i}]" for i in range(len(bits))]
+def bit_labels(name, spec):
+    """Names in Yosys JSON bit order, including nonzero and ascending ranges."""
+    width = len(spec["bits"])
+    offset = spec.get("offset", 0)
+    if width == 1 and offset == 0:
+        return [name]
+    indices = range(offset, offset + width)
+    if spec.get("upto", 0):
+        indices = reversed(indices)
+    return [f"{name}[{index}]" for index in indices]
 
 
 def main():
@@ -149,42 +155,29 @@ def main():
                for c in bodies}
     pin_dir = parse_lef_pin_dir(PDK_LEF)
 
-    # bit index -> net name. yosys JSON gives every bit of a bus the bus's
-    # netname, so disambiguate multi-bit nets with the bit position
-    # (e.g. bus.q[4] = bit 4 of the bus). Single-bit nets keep the bare name.
+    # Bit IDs identify nets; their numeric values don't encode bus position.
     bit2net = {}
     for name, spec in mod.get("netnames", {}).items():
-        bits = sorted(spec["bits"])
-        if len(bits) == 1:
-            bit2net[bits[0]] = name
-        else:
-            for i, b in enumerate(bits):
-                bit2net[b] = f"{name}[{i}]"
+        bit2net.update(zip(spec["bits"], bit_labels(name, spec)))
 
-    # top ports: (label, internal net)
+    # Key the port mapping by bit ID so a Verilog alias can't hide its label.
     top_ports = []      # labels in emit order
-    rename = {}         # internal net -> top label
+    port_by_bit = {}
     for port, spec in mod["ports"].items():
         pw = norm_power(port)
         if pw:
-            # top-level power port (from write_verilog -include_pwr_gnd):
-            # merge into VDD/VSS, no separate GDS label
-            for b in spec["bits"]:
-                net = bit2net.get(b)
-                if net is None:
-                    sys.exit(f"power port {port} bit {b}: no netname")
-                rename[net] = pw
-            continue
-        labels = port_labels(port, spec["bits"])
-        for label, b in zip(labels, spec["bits"]):
-            net = bit2net.get(b)
-            if net is None:
-                sys.exit(f"port {port} bit {b}: no netname")
+            if len(spec["bits"]) != 1 or pw in top_ports:
+                sys.exit(f"Unsupported power port {port!r}: expected one port per supply")
+        labels = [pw] if pw else bit_labels(port, spec)
+        for label, bit in zip(labels, spec["bits"]):
+            if not isinstance(bit, int):
+                sys.exit(f"Port {label} is a raw constant; export routed tie-cell connections")
+            if bit in port_by_bit:
+                sys.exit(f"Aliased top pins {port_by_bit[bit]} and {label}; use a deck that preserves pin aliases")
             top_ports.append(label)
-            rename[net] = label
-    # NOTE: VDD/VSS are NOT top ports. The streamout GDS has no VPWR/VGND
-    # top-cell labels, so the extracted layout deck's top subcircuit has
-    # only the signal ports; power is an internal net on both sides.
+            port_by_bit[bit] = label
+    # Preserve explicit supply ports. Supplies that are internal in the
+    # routed design must also be internal in the layout deck.
 
     # instances
     cells = mod.get("cells", {})
@@ -192,6 +185,7 @@ def main():
     out.append(f".subckt {top} " + " ".join(top_ports))
     used_cells = set()
     excluded = []
+    empty_master = {}
     problems = []
     notes = []
     for inst in sorted(cells):
@@ -206,8 +200,7 @@ def main():
         # devices) and absent from the extracted layout deck (magic
         # imports them as non-electrical)
         if not has_dev.get(cell):
-            notes.append(f"excluding {inst} ({cell}): empty master body "
-                         f"(filler/tap, no devices)")
+            empty_master[cell] = empty_master.get(cell, 0) + 1
             excluded.append(inst)
             continue
         # CTS dummy loads have floating outputs: exclude them from LVS
@@ -236,7 +229,7 @@ def main():
                 if net is None:
                     problems.append(f"{inst}/{p}: bit {bits[0]} has no netname")
                     continue
-                nets.append(norm_power(net) or rename.get(net, net))
+                nets.append(port_by_bit.get(bits[0], norm_power(net) or net))
             elif pw:
                 nets.append(pw)
             else:
@@ -252,6 +245,10 @@ def main():
 
     for n in notes:
         print("NOTE:", n)
+    if empty_master:
+        detail = ", ".join(f"{c} x{n}" for c, n in sorted(empty_master.items()))
+        print(f"NOTE: excluding {sum(empty_master.values())} filler/tap "
+              f"instances with empty PDK master body ({detail})")
     if problems:
         print("PROBLEMS:")
         for p in problems:
@@ -278,8 +275,11 @@ def main():
         f.write("\n".join(out) + "\n")
     print(f"wrote {deck_a}: top ports={len(top_ports)}, "
           f"instances={len(cells) - len(excluded)}, masters={len(used_cells)}")
+    ex_path = deck_a + ".excluded.txt"
+    with open(ex_path, "w") as f:
+        f.writelines(f"{inst}\n" for inst in excluded)
     if excluded:
-        print(f"excluded instances: {excluded}")
+        print(f"excluded {len(excluded)} instances (full list: {ex_path})")
     print("top ports:", " ".join(top_ports[:6]), "...")
 
 
