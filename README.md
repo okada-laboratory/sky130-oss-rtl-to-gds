@@ -100,3 +100,33 @@ Run the project testbench on RTL before mapping, then on the routed netlist with
 ## Validation scope
 
 The bundled OpenROAD template was exercised on a synchronous FIFO (zero router, KLayout BEOL/off-grid and Magic DRC violations; unique LVS match; 1,038 passing power-aware functional GLS cycles) and a clockless combinational block with a virtual timing clock (zero router DRC violations). A test with the met5 stripes removed confirmed that the required-geometry check fails. The tests used two OpenROAD 26Q4 builds on one Linux host and included paths containing spaces and both PDK environment settings. The physical verification helpers were also exercised on a two-counter multiplier and an enabled pipelined accumulator with exposed supply ports and an extracted antenna diode. Other PDK releases, OSes and tool builds may differ. KLayout results cover the enabled BEOL and off-grid checks; functional GLS results are zero-delay.
+
+## Example prompts
+
+### Example 1
+
+```text
+Use $sky130-oss-rtl-to-gds to design and implement a counter multiplier
+in Verilog. Create two unsigned 16-bit up-counters with a shared clock
+and synchronous reset, and give each counter its own enable input.
+Expose the full 32-bit unsigned product of the two counter values.
+
+Create a self-checking testbench that covers reset, independent enables,
+wraparound, and multiplication. Simulate the RTL, create timing constraints,
+synthesize with Yosys, and place and route with OpenROAD. Generate the GDS
+layout and run DRC and LVS. Reuse the testbench to run post-layout gate-level
+simulation on the routed netlist. Report the output files, setup and hold
+slack, and verification results.
+```
+
+### Example 2
+
+```text
+Write Verilog for two 16-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
+```
+
+### Example 3
+
+```text
+Clone https://github.com/lowrisc/ibex and implement the maxperf configuration using open-source EDA tools targeting SKY130. Complete the RTL-to-GDS flow, pass DRC/LVS, and perform post-layout gate-level simulation.
+```
