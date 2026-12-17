@@ -24,7 +24,7 @@ source_lib="$hd/lib/sky130_fd_sc_hd__$CORNER.lib"
 [[ -r $source_lib ]] || source_lib+=.gz
 models=("$hd/verilog/primitives.v" "$hd/verilog/sky130_fd_sc_hd.v")
 setup="$SKY130A_PDK/libs.tech/netgen/sky130A_setup.tcl"
-for tool in python3 yosys iverilog vvp openroad "$KLAYOUT" "${MAGIC:-magic}" netgen; do
+for tool in "${PYTHON:-python3}" "${YOSYS:-yosys}" iverilog vvp openroad "$KLAYOUT" "${MAGIC:-magic}" "${NETGEN:-netgen}"; do
     command -v "$tool" >/dev/null || fail "Tool not found: $tool"
 done
 for input in "$source_lib" "$SDC" "${rtl[@]}" "${tb[@]}" "${models[@]}" "$setup"; do
@@ -53,7 +53,7 @@ simulate() {
 
 simulate rtl "${rtl[@]}"
 export LIBERTY="$run/mapping.lib" NETLIST="$run/mapped.v"
-run_logged "$run/liberty.log" python3 "$assets/filter_liberty.py" "$source_lib" "$LIBERTY"
+run_logged "$run/liberty.log" "${PYTHON:-python3}" "$assets/filter_liberty.py" "$source_lib" "$LIBERTY"
 {
     printf 'read_verilog -sv'
     printf ' "%s"' "${rtl[@]}"
@@ -70,7 +70,7 @@ check -assert
 write_verilog -noattr "$NETLIST"
 EOF
 } >"$run/synth.ys"
-run_logged "$run/synth.log" yosys -s "$run/synth.ys"
+run_logged "$run/synth.log" "${YOSYS:-yosys}" -s "$run/synth.ys"
 if grep -E '^[[:space:]]+sky130_fd_sc_hd__[^[:space:]]*(lpflow|probe)' "$NETLIST"; then
     fail 'Excluded cell in mapped netlist'
 fi
@@ -86,6 +86,7 @@ router_drc="$OUT_DIR/router_drc.rpt"
 [[ -f $router_drc && ! -s $router_drc ]] || fail "Missing or nonempty router DRC report: $router_drc"
 
 GDS="$run/$TOP.gds"
+simulate routed "${models[@]}" "$OUT_DIR/routed.v"
 run_logged "$run/streamout.log" "$KLAYOUT" -b -r "$assets/streamout.py" \
     -rd "input=$OUT_DIR/routed.def" -rd "output=$GDS" -rd "top=$TOP"
 [[ -s $GDS ]] || fail "Missing GDS: $GDS"
@@ -94,14 +95,13 @@ run_logged "$run/bounds.log" "$KLAYOUT" -b -r "$assets/streamout.py" \
     -rd "input=$GDS" -rd "top=$TOP" -rd "bounds_file=$run/magic.bounds"
 run_logged "$run/magic.log" bash "$assets/run_magic.sh" \
     "$GDS" "$TOP" "$run/magic.bounds" "$run/magic"
-run_logged "$run/lvs-schematic.log" python3 "$assets/lvs_schematic.py" \
-    "$OUT_DIR/routed.v" "$run/lvs/deckA.sp" "$TOP"
-run_logged "$run/lvs-layout.log" python3 "$assets/lvs_layout.py" \
+run_logged "$run/lvs-schematic.log" "${PYTHON:-python3}" "$assets/lvs_schematic.py" \
+    "$OUT_DIR/routed_pg.v" "$run/lvs/deckA.sp" "$TOP"
+run_logged "$run/lvs-layout.log" "${PYTHON:-python3}" "$assets/lvs_layout.py" \
     "$run/magic/$TOP.spice" "$run/lvs/deckB.sp" "$TOP"
 (
     cd "$run/lvs"
-    run_logged "$run/netgen.log" env DISPLAY= netgen -batch lvs "deckA.sp $TOP" "deckB.sp $TOP" "$setup"
-    grep -Fxq 'Final result: Circuits match uniquely.' comp.out || fail "No unique LVS match: $run/netgen.log"
+    run_logged "$run/netgen.log" env DISPLAY= "${PYTHON:-python3}" "$assets/run_lvs.py" \
+        deckA.sp deckB.sp "$setup" comp.out "$TOP"
 )
-simulate routed "${models[@]}" "$OUT_DIR/routed.v"
 printf 'GDS: %s\nReview LVS pin/property results and STA reports in %s\n' "$GDS" "$run"

@@ -130,9 +130,8 @@ if {[llength $clocks] && [llength [all_registers]]} {
 }
 check_placement
 
-add_global_connection -net VDD -pin_pattern {^(VPWR|VPB)$} -power
-add_global_connection -net VSS -pin_pattern {^(VGND|VNB)$} -ground
-global_connect
+source [file join $assets power_connect.tcl]
+sky130_connect_power VDD VSS
 set required_pdn_layers {}
 set required_pdn_vias {}
 source $pdn_tcl
@@ -141,13 +140,14 @@ set_routing_layers -signal met1-met5 -clock met4-met5
 global_route
 repair_antennas sky130_fd_sc_hd__diode_2
 filler_placement {sky130_fd_sc_hd__fill_8 sky130_fd_sc_hd__fill_4 sky130_fd_sc_hd__fill_2 sky130_fd_sc_hd__fill_1}
-global_connect
+sky130_connect_power VDD VSS
 check_internal_pdn $block $required_pdn_layers $required_pdn_vias
 write_db preroute.odb
 write_guides preroute.guide
 detailed_route -output_drc router_drc.rpt
-check_internal_pdn $block $required_pdn_layers $required_pdn_vias
 write_db routed.odb
+sky130_connect_power VDD VSS
+check_internal_pdn $block $required_pdn_layers $required_pdn_vias
 write_def routed.def
 write_verilog routed.v
 write_verilog -include_pwr_gnd routed_pg.v

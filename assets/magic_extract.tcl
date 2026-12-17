@@ -49,8 +49,8 @@ puts "MAGIC_DRC_COUNT_LIST $count"
 drc statistics
 
 # ---- SPICE extraction (ext2spice, hierarchical, std-cell subcircuits) ----
-# LVS compares topology only and the layout deck builder drops parasitics,
-# so disable parasitic R/C extraction: default capacitance extraction can
+# Disable distributed parasitic R/C extraction for device/connectivity LVS:
+# default capacitance extraction can
 # hang for many minutes on the top cell.
 extract no capacitance
 extract no coupling
@@ -60,7 +60,7 @@ extract no length
 extract all
 ext2spice subcircuits on
 ext2spice hierarchy on
-ext2spice format hspice
+ext2spice format spice
 ext2spice
 puts "MAGIC_EXTRACT_DONE"
 exit
