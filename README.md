@@ -27,8 +27,30 @@ Tested end-to-end on Example 2 with [IIC-OSIC-TOOLS](https://github.com/iic-jku/
 
 ## Example prompts
 
-**1. Two 16-bit counters.** Use `$sky130-oss-rtl-to-gds` to implement two unsigned 16-bit up-counters with a shared clock, synchronous reset, and separate enables. Expose their full 32-bit product. Write a self-checking testbench for reset, enables, wraparound, and multiplication. Set timing constraints, simulate RTL, synthesize with Yosys, and place and route with OpenROAD. Generate GDS, run DRC/LVS, and reuse the bench for routed GLS. Report artifacts, setup and hold slack, and verification results.
+### Example 1
 
-**2. Two 8-bit counters.** Write Verilog for two 8-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
+```text
+Use $sky130-oss-rtl-to-gds to design and implement a counter multiplier
+in Verilog. Create two unsigned 16-bit up-counters with a shared clock
+and synchronous reset, and give each counter its own enable input.
+Expose the full 32-bit unsigned product of the two counter values.
 
-**3. Ibex maxperf.** Clone [lowrisc/ibex](https://github.com/lowrisc/ibex) and implement the maxperf configuration with open-source EDA tools targeting SKY130. Complete RTL-to-GDS, pass DRC/LVS, and perform post-layout gate-level simulation.
+Create a self-checking testbench that covers reset, independent enables,
+wraparound, and multiplication. Simulate the RTL, create timing constraints,
+synthesize with Yosys, and place and route with OpenROAD. Generate the GDS
+layout and run DRC and LVS. Reuse the testbench to run post-layout gate-level
+simulation on the routed netlist. Report the output files, setup and hold
+slack, and verification results.
+```
+
+### Example 2
+
+```text
+Write Verilog for two 16-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
+```
+
+### Example 3
+
+```text
+Clone https://github.com/lowrisc/ibex and implement the maxperf configuration using open-source EDA tools targeting SKY130. Complete the RTL-to-GDS flow, pass DRC/LVS, and perform post-layout gate-level simulation.
+```
