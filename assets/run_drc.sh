@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run the UNMODIFIED SKY130A KLayout DRC deck (BEOL + offgrid, no FEOL, no
-# floating-metal waivers) on a GDS.
+# Run the unmodified SKY130A KLayout DRC deck (BEOL and off-grid enabled;
+# FEOL and floating-metal checks disabled). Exit nonzero if markers remain.
 #
 # Usage: run_drc.sh <in.gds> <abs-report.drc>
 #   The report path MUST be absolute or the deck dies writing it.
@@ -41,5 +41,6 @@ mv -f -- "$fresh" "$RPT"
 total=$(grep -c '<item>' "$RPT" || true)
 echo "KLayout DRC total markers: $total (report: $RPT)"
 if [ "$total" -gt 0 ]; then
-  grep -oE "<category>'[^']*'" "$RPT" | sort | uniq -c | sed 's/^/  /'
+    awk "/<category>'/ && /<\\/category>/" "$RPT" | sort | uniq -c | sed 's/^/  /'
+    exit 1
 fi

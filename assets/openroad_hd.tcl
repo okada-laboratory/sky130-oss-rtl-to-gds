@@ -77,8 +77,8 @@ foreach path $inputs {
 if {[file exists $out]} {
     error "Choose a new OUT_DIR (already exists: $out)"
 }
-file mkdir $out
 
+# Reject invalid constraints before creating a run or starting placement.
 read_lef $techlef
 read_lef $celllef
 read_liberty $liberty
@@ -93,6 +93,7 @@ foreach pin {VDD VSS VPWR VGND VPB VNB} {
 }
 # Some OpenROAD builds cannot write guides to absolute paths containing
 # spaces. Use relative output filenames inside the run directory.
+file mkdir $out
 cd $out
 set_wire_rc -signal -layer met2
 set_wire_rc -clock -layer met5
@@ -162,4 +163,10 @@ if {$rcx_rules ne ""} {
     report_checks -path_delay max > setup.rpt
     report_checks -path_delay min > hold.rpt
     write_sdf -include_typ routed.sdf
+} else {
+    puts "OpenRCX rules not supplied: reporting placement-estimated timing, not extracted timing."
+    estimate_parasitics -placement
+    report_checks -path_delay max > setup.estimated.rpt
+    report_checks -path_delay min > hold.estimated.rpt
 }
+puts "FLOW DONE"
