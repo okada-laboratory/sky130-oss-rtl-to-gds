@@ -31,7 +31,7 @@ Tested end-to-end on Example 2 with [IIC-OSIC-TOOLS](https://github.com/iic-jku/
 
 ```text
 Use $sky130-oss-rtl-to-gds to design and implement a counter multiplier
-in Verilog. Create two unsigned 16-bit up-counters with a shared clock
+in Verilog. Create two unsigned 8-bit up-counters with a shared clock
 and synchronous reset, and give each counter its own enable input.
 Expose the full 32-bit unsigned product of the two counter values.
 
@@ -46,7 +46,7 @@ slack, and verification results.
 ### Example 2
 
 ```text
-Write Verilog for two 16-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
+Write Verilog for two 8-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
 ```
 
 ### Example 3
