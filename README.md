@@ -27,7 +27,7 @@ Tested end-to-end on Example 2 with [IIC-OSIC-TOOLS](https://github.com/iic-jku/
 
 ## Example prompts
 
-### Example 1
+### Example 1 (simple convinational logic)
 
 ```text
 Use $sky130-oss-rtl-to-gds to design and implement a counter multiplier
@@ -43,14 +43,20 @@ simulation on the routed netlist. Report the output files, setup and hold
 slack, and verification results.
 ```
 
-### Example 2
+### Example 2 (simple convinational logic)
 
 ```text
 Write Verilog for two 8-bit counters and multiply their outputs. Use open-source EDA tools to target SKY130, generate the GDS layout, run DRC/LVS, and perform post-layout gate-level simulation.
 ```
 
-### Example 3
+### Example 3 (RISC-V layout generation)
 
 ```text
 Clone https://github.com/lowrisc/ibex and implement the maxperf configuration using open-source EDA tools targeting SKY130. Complete the RTL-to-GDS flow, pass DRC/LVS, and perform post-layout gate-level simulation.
+```
+
+### Example 4 (RISC-V layout generation with reference script)
+```text
+Clone https://github.com/lowrisc/ibex and implement the maxperf configuration using open-source EDA tools targeting SKY130. Complete the RTL-to-GDS flow, pass DRC/LVS, and perform post-layout gate-level simulation.
+Use https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
 ```
